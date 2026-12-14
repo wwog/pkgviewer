@@ -11,7 +11,7 @@ Then open the app. If macOS still refuses, open **System Settings → Privacy & 
 ## Install
 
 ```sh
-ditto -x -k ~/Downloads/Package\ Viewer.zip /Applications
+ditto -x -k ~/Downloads/PackageViewer.zip /Applications
 xattr -dr com.apple.quarantine "/Applications/Package Viewer.app"
 open "/Applications/Package Viewer.app"
 ```
