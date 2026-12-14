@@ -113,11 +113,11 @@ The package is ad-hoc signed. Pass `--sign "Developer ID Application: …"` to s
 Release a version after bumping `version` in `nsh.json`:
 
 ```sh
-git tag v2.2.3
-git push origin v2.2.3
+git tag v2.2.4
+git push origin v2.2.4
 ```
 
-The workflow fails if the tag does not match `nsh.json` (`v2.2.3` ↔ `"version": "2.2.3"`). The release assets are `Package Viewer.zip` and its SHA-256 file; the release body repeats the unsigned-install warning. Generated on the `macos-14` Apple Silicon runner, so the app is arm64.
+The workflow fails if the tag does not match `nsh.json` (`v2.2.4` ↔ `"version": "2.2.4"`). The release assets are `Package Viewer.zip` and its SHA-256 file; the release body repeats the unsigned-install warning. Generated on the `macos-15` Apple Silicon runner, so the app is arm64.
 
 ## How it works
 
