@@ -18,7 +18,7 @@ open "/Applications/Package Viewer.app"
 
 ## Assets
 
-- `Package Viewer.zip` — the app
-- `Package Viewer.zip.sha256` — SHA-256 checksum
+- `PackageViewer.zip` — the app
+- `PackageViewer.zip.sha256` — SHA-256 checksum
 
 See the repository README for features, supported managers and source builds.

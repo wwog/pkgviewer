@@ -68,17 +68,17 @@ jobs:
 
       - name: Archive and checksum
         run: |
-          ditto -c -k --sequesterRsrc --keepParent "dist/Package Viewer.app" "dist/Package Viewer.zip"
-          shasum -a 256 "dist/Package Viewer.zip" | tee "dist/Package Viewer.zip.sha256"
-          ls -lh "dist/Package Viewer.app" "dist/Package Viewer.zip" "dist/Package Viewer.zip.sha256"
+          ditto -c -k --sequesterRsrc --keepParent "dist/Package Viewer.app" "dist/PackageViewer.zip"
+          (cd dist && shasum -a 256 "PackageViewer.zip" > "PackageViewer.zip.sha256")
+          ls -lh "dist/Package Viewer.app" "dist/PackageViewer.zip" "dist/PackageViewer.zip.sha256"
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: PackageViewer-${{ env.RELEASE_TAG }}
           path: |
-            dist/Package Viewer.zip
-            dist/Package Viewer.zip.sha256
+            dist/PackageViewer.zip
+            dist/PackageViewer.zip.sha256
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -90,10 +90,10 @@ jobs:
               --title "Package Viewer $RELEASE_TAG" \
               --notes-file .github/release-notes.md
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-              "dist/Package Viewer.zip" "dist/Package Viewer.zip.sha256"
+              "dist/PackageViewer.zip" "dist/PackageViewer.zip.sha256"
           else
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
               --title "Package Viewer $RELEASE_TAG" \
               --notes-file .github/release-notes.md \
-              "dist/Package Viewer.zip" "dist/Package Viewer.zip.sha256"
+              "dist/PackageViewer.zip" "dist/PackageViewer.zip.sha256"
           fi

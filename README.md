@@ -11,11 +11,11 @@ xattr -dr com.apple.quarantine "/Applications/Package Viewer.app"
 
 ## Install the unsigned release
 
-1. Download `Package Viewer.zip` from this repository's **Releases** page (`Package Viewer.zip.sha256` is the checksum).
+1. Download `PackageViewer.zip` from this repository's **Releases** page (`PackageViewer.zip.sha256` is the checksum).
 2. Install it and clear the quarantine flag:
 
 ```sh
-ditto -x -k ~/Downloads/Package\ Viewer.zip /Applications
+ditto -x -k ~/Downloads/PackageViewer.zip /Applications
 xattr -dr com.apple.quarantine "/Applications/Package Viewer.app"
 open "/Applications/Package Viewer.app"
 ```
@@ -108,7 +108,7 @@ The package is ad-hoc signed. Pass `--sign "Developer ID Application: …"` to s
 ## CI/CD and releases
 
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `nsh check .`, `nsh test .` and `nsh build .` on pushes to `main`, pull requests and manual runs.
-- [`.github/workflows/release.yml`](.github/workflows/release.yml) runs on tags matching `v*` (or manually with an existing tag), tests, builds the arm64 `.app`, writes `Package Viewer.zip` and `Package Viewer.zip.sha256`, uploads them as workflow artifacts, and creates or updates the GitHub Release.
+- [`.github/workflows/release.yml`](.github/workflows/release.yml) runs on tags matching `v*` (or manually with an existing tag), tests, builds the arm64 `.app`, writes `PackageViewer.zip` and `PackageViewer.zip.sha256`, uploads them as workflow artifacts, and creates or updates the GitHub Release.
 
 Release a version after bumping `version` in `nsh.json`:
 
@@ -117,7 +117,7 @@ git tag v2.2.4
 git push origin v2.2.4
 ```
 
-The workflow fails if the tag does not match `nsh.json` (`v2.2.4` ↔ `"version": "2.2.4"`). The release assets are `Package Viewer.zip` and its SHA-256 file; the release body repeats the unsigned-install warning. Generated on the `macos-15` Apple Silicon runner, so the app is arm64.
+The workflow fails if the tag does not match `nsh.json` (`v2.2.4` ↔ `"version": "2.2.4"`). The release assets are `PackageViewer.zip` and its SHA-256 file; the release body repeats the unsigned-install warning. Generated on the `macos-15` Apple Silicon runner, so the app is arm64.
 
 ## How it works
 
