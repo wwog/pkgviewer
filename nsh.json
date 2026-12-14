@@ -1,0 +1,35 @@
+{
+  "name": "Package Viewer",
+  "id": "dev.nsh.packageviewer",
+  "version": "2.1.1",
+  "build": 4,
+  "window": {
+    "defaultSize": {
+      "width": 1120,
+      "height": 740
+    },
+    "minSize": {
+      "width": 1000,
+      "height": 600
+    },
+    "title": "Package Viewer",
+    "frame": "none",
+    "shadow": true,
+    "transparent": true
+  },
+  "capabilities": {
+    "application": true,
+    "process": {
+      "execute": [
+        "/bin/zsh"
+      ]
+    },
+    "openUrl": {
+      "schemes": [
+        "https",
+        "http"
+      ]
+    }
+  },
+  "icon": "icon.png"
+}
