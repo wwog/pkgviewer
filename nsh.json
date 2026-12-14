@@ -1,8 +1,8 @@
 {
   "name": "Package Viewer",
   "id": "dev.nsh.packageviewer",
-  "version": "2.1.1",
-  "build": 4,
+  "version": "2.2.3",
+  "build": 8,
   "window": {
     "defaultSize": {
       "width": 1120,

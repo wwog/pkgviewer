@@ -2,6 +2,28 @@
 
 A native, frameless macOS app that shows every package installed globally on your Mac — and keeps it up to date. Built with [Native Shell (nsh)](https://nsh.dev/): the window, lists, text fields, scrolling, menus, dialogs and hover states are AppKit views, not a web page.
 
+> [!WARNING]
+> **The downloadable release is ad-hoc signed and not notarized.** macOS Gatekeeper will block it with “damaged” or “cannot be verified”. You must remove the quarantine flag once after installing, otherwise the app will not open.
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Package Viewer.app"
+```
+
+## Install the unsigned release
+
+1. Download `Package Viewer.zip` from this repository's **Releases** page (`Package Viewer.zip.sha256` is the checksum).
+2. Install it and clear the quarantine flag:
+
+```sh
+ditto -x -k ~/Downloads/Package\ Viewer.zip /Applications
+xattr -dr com.apple.quarantine "/Applications/Package Viewer.app"
+open "/Applications/Package Viewer.app"
+```
+
+If the zip or app is somewhere else, point the commands at its actual path. If macOS still refuses, open **System Settings → Privacy & Security → Open Anyway** once.
+
+> This is an ad-hoc signature, not an Apple Developer ID signature and not notarized. The command above removes macOS's quarantine flag for this download. A source build is ad-hoc signed as well.
+
 ![Package Viewer](docs/screenshot.png)
 
 ## Features
@@ -10,13 +32,13 @@ A native, frameless macOS app that shows every package installed globally on you
 - **10 package managers** in one list, with missing managers dimmed at the bottom.
 - **Ranked by installed package count** — the managers with the most packages come first; the same order groups the All Packages view. The Updates view ranks by number of updates.
 - **Update checking** with an Updates view, per-manager update counts, a title-bar status pill, and **⌘U**.
-- **Upgrade packages from the inspector**; **manager updates live in the manager's own view** (Homebrew, npm, …). The Manager field in the inspector links to that view. Every action is confirmed with a native alert first.
+- **Upgrade packages from the inspector**; **manager updates live in the manager's own view** (Homebrew, npm, …). The Manager field in the inspector links to that view. Every action is confirmed with a native alert first. While an upgrade runs, the title bar and package row show the package updating, the activity banner names the package and manager, and the detail card says Homebrew is upgrading it.
 - **Search** names, versions, descriptions, binaries, paths and sources.
 - **Detail inspector** with version, latest version, manager, install path, exposed binaries, source, homepage and update actions.
 - **Open in Finder** from the Location field: package directories open in Finder; binaries and `.app` bundles are revealed without launching them.
 - **Automatic command help** when details open: runs `<binary> --help`, then `-h`, then `help`, and shows a cached 12-line preview with **Show all**.
 - Live progress, success and error banners for upgrades, including the tail of the command output.
-- Light and dark appearance follow the system.
+- **Theme switcher** in the title bar: three icons for **Auto**, **Light** and **Dark**; **View > Appearance** selects one directly. The choice is saved and restored on launch.
 - Native menu: **⌘R** refresh, **⌘U** check for updates, **⌘F** search.
 
 ### Dark mode
@@ -32,6 +54,10 @@ Opening a package starts its command help automatically. The app asks the first 
 The **Open in Finder** button next to Location opens a package directory, or reveals a binary or `.app` bundle in its folder instead of launching it.
 
 The **Manager** field is a link: pressing it closes the inspector and shows that manager's view, where its own **Update Homebrew / Update npm / …** button lives.
+
+### Theme
+
+At the top right, three icon segments switch the theme directly: **◐ Auto**, **☀︎ Light** and **☾ Dark**. **Auto** follows macOS. The same options with checkmarks are in **View > Appearance**. The choice is stored in the app's storage and restored on the next launch.
 
 ## What it reads
 
@@ -78,6 +104,20 @@ open "dist/Package Viewer.app"
 ```
 
 The package is ad-hoc signed. Pass `--sign "Developer ID Application: …"` to sign it with your identity.
+
+## CI/CD and releases
+
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `nsh check .`, `nsh test .` and `nsh build .` on pushes to `main`, pull requests and manual runs.
+- [`.github/workflows/release.yml`](.github/workflows/release.yml) runs on tags matching `v*` (or manually with an existing tag), tests, builds the arm64 `.app`, writes `Package Viewer.zip` and `Package Viewer.zip.sha256`, uploads them as workflow artifacts, and creates or updates the GitHub Release.
+
+Release a version after bumping `version` in `nsh.json`:
+
+```sh
+git tag v2.2.3
+git push origin v2.2.3
+```
+
+The workflow fails if the tag does not match `nsh.json` (`v2.2.3` ↔ `"version": "2.2.3"`). The release assets are `Package Viewer.zip` and its SHA-256 file; the release body repeats the unsigned-install warning. Generated on the `macos-14` Apple Silicon runner, so the app is arm64.
 
 ## How it works
 

@@ -11,7 +11,9 @@ import {
   openUrl,
   platform,
   Scroll,
+  setColorScheme,
   signal,
+  Storage,
   Text,
   untracked,
   View,
@@ -41,13 +43,19 @@ import { fetchHelp, helpCandidates, type HelpResult } from "./lib/help";
 import { errorText, runShell } from "./lib/util";
 
 type Filter = "all" | "updates" | ManagerId;
+type ThemePreference = "system" | "light" | "dark";
 type NavStatus = ManagerResult["status"] | "loading";
 type CheckState = UpdateCheckStatus | "checking";
+
+type ActivityTarget =
+  | { kind: "package"; manager: ManagerId; packageId: string; packageName: string }
+  | { kind: "manager"; manager: ManagerId };
 
 interface Activity {
   status: "running" | "success" | "error";
   title: string;
   detail?: string;
+  target?: ActivityTarget;
 }
 
 interface SectionRow {
@@ -84,6 +92,8 @@ const checkErrors = signal<Partial<Record<ManagerId, string>>>({});
 const checkingUpdates = signal(false);
 const updatesCheckedAt = signal<number | null>(null);
 const activity = signal<Activity | null>(null);
+const themePreference = signal<ThemePreference>("system");
+let themeLoaded = false;
 const helpCache = signal<Record<string, HelpResult>>({});
 const expandedHelp = signal<Record<string, boolean>>({});
 
@@ -223,6 +233,31 @@ function sameVersion(a: string, b: string): boolean {
 function isBusy(): boolean {
   return activity()?.status === "running";
 }
+
+function packageUpdating(pkg: PackageItem | null): boolean {
+  if (!pkg) return false;
+  const current = activity();
+  return (
+    current?.status === "running" &&
+    current.target?.kind === "package" &&
+    current.target.packageId === pkg.id
+  );
+}
+
+function managerUpdating(manager: ManagerId): boolean {
+  const current = activity();
+  return (
+    current?.status === "running" &&
+    current.target?.kind === "manager" &&
+    current.target.manager === manager
+  );
+}
+
+const THEME_OPTIONS: { id: ThemePreference; icon: string; label: string }[] = [
+  { id: "system", icon: "◐", label: "Auto" },
+  { id: "light", icon: "☀︎", label: "Light" },
+  { id: "dark", icon: "☾", label: "Dark" },
+];
 
 function amberInk(): string {
   return colorScheme() === "dark" ? "#FBBF24" : "#B45309";
@@ -676,6 +711,7 @@ function managerBarText(): string {
   if (!result) return "Scanning…";
   if (result.status === "missing") return `${meta.name} is not installed`;
   if (result.status === "error") return `Could not read ${meta.name}`;
+  if (managerUpdating(current)) return `Updating ${meta.name} itself…`;
   if (result.note && result.packages.length === 0) return result.note;
   const count = result.packages.length;
   const updates = updateCountFor(current);
@@ -697,6 +733,7 @@ function managerBarColor(): string {
   if (!result) return "#8E8E93";
   if (result.status === "missing") return "#A1A1AA";
   if (result.status === "error") return "#DC2626";
+  if (managerUpdating(current)) return "#D97706";
   const state = checkStateFor(current);
   if (state === "checking") return "#D97706";
   if (state === "error") return "#DC2626";
@@ -709,7 +746,7 @@ function managerBarColor(): string {
 /* Actions                                                                    */
 /* -------------------------------------------------------------------------- */
 
-async function runConfirmed(action: ActionSpec, description?: string) {
+async function runConfirmed(action: ActionSpec, description?: string, target?: ActivityTarget) {
   if (isBusy()) return;
   let answer: { action?: string | null } | null = null;
   try {
@@ -731,18 +768,40 @@ async function runConfirmed(action: ActionSpec, description?: string) {
     successTimer = null;
   }
   const subject = action.label.startsWith("Update ") ? action.label.slice(7) : action.label;
+  const managerName = target ? MANAGER_BY_ID[target.manager].name : subject;
+  const runningTitle =
+    target?.kind === "package"
+      ? `Updating ${target.packageName} via ${managerName}…`
+      : target?.kind === "manager"
+        ? `Updating ${managerName} itself…`
+        : `Updating ${subject}…`;
+  const successTitle =
+    target?.kind === "package"
+      ? `${target.packageName} updated via ${managerName}`
+      : target?.kind === "manager"
+        ? `${managerName} updated`
+        : `${subject} updated`;
+  const failureTitle =
+    target?.kind === "package"
+      ? `Couldn't update ${target.packageName}`
+      : target?.kind === "manager"
+        ? `Couldn't update ${managerName} itself`
+        : `${action.label} failed`;
+
   activity.set({
     status: "running",
-    title: `Updating ${subject}…`,
-    detail: action.description,
+    title: runningTitle,
+    detail: description ?? action.description,
+    target,
   });
 
   const result = await runAction(action);
   if (result.ok) {
     activity.set({
       status: "success",
-      title: `${subject} updated`,
+      title: successTitle,
       detail: result.output,
+      target,
     });
     const scanned = await refreshPackages();
     if (scanned) queueUpdateCheck(true);
@@ -753,8 +812,9 @@ async function runConfirmed(action: ActionSpec, description?: string) {
   } else {
     activity.set({
       status: "error",
-      title: `${action.label} failed`,
+      title: failureTitle,
       detail: result.output,
+      target,
     });
   }
 }
@@ -766,7 +826,12 @@ function updatePackage(pkg: PackageItem) {
   const description = latest
     ? `${action.description} Latest version: ${latest}.`
     : action.description;
-  void runConfirmed(action, description);
+  void runConfirmed(action, description, {
+    kind: "package",
+    manager: pkg.manager,
+    packageId: pkg.id,
+    packageName: pkg.name,
+  });
 }
 
 /** Homebrew-managed pnpm/Yarn should be upgraded through Homebrew. */
@@ -790,7 +855,7 @@ function effectiveManagerAction(manager: ManagerId): ActionSpec | null {
 
 function updateManager(manager: ManagerId) {
   const action = effectiveManagerAction(manager);
-  if (action) void runConfirmed(action);
+  if (action) void runConfirmed(action, undefined, { kind: "manager", manager });
 }
 
 function helpKey(pkg: PackageItem): string {
@@ -981,9 +1046,64 @@ function toggleZoom(win: WindowRef) {
   win.setMode(state?.mode === "maximized" ? "normal" : "maximized");
 }
 
+function ThemeSwitch() {
+  return (
+    <View
+      style={{
+        height: 22,
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 2,
+        borderRadius: 11,
+        backgroundColor: "rgba(120,120,128,0.12)",
+        gap: 1,
+      }}
+    >
+      <Each of={THEME_OPTIONS} key={(option) => option.id}>
+        {(option) => (
+          <View
+            role="button"
+            accessibilityLabel={`${option().label} theme`}
+            accessibilityState={{ selected: themePreference() === option().id }}
+            onPress={() => themePreference.set(option().id)}
+            hoverStyle={{ backgroundColor: "rgba(120,120,128,0.16)" }}
+            style={{
+              width: 24,
+              height: 18,
+              borderRadius: 9,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor:
+                themePreference() === option().id ? "rgba(120,120,128,0.22)" : "transparent",
+            }}
+          >
+            <Text
+              class={themePreference() === option().id ? "text-foreground" : "text-muted-foreground"}
+              style={{ fontSize: 12, fontWeight: "600", lineHeight: 14 }}
+            >
+              {option().icon}
+            </Text>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
 function UpdateStatusPill() {
-  const visible = () => checkingUpdates() || updatesCheckedAt() !== null;
+  const running = () => {
+    const current = activity();
+    if (current?.status !== "running") return null;
+    if (current.target?.kind === "package") return `Updating ${current.target.packageName}…`;
+    if (current.target?.kind === "manager") {
+      return `Updating ${MANAGER_BY_ID[current.target.manager].name}…`;
+    }
+    return "Updating…";
+  };
+  const visible = () => running() !== null || checkingUpdates() || updatesCheckedAt() !== null;
   const text = () => {
+    const active = running();
+    if (active) return active;
     if (checkingUpdates()) return "Checking…";
     const count = updateCount();
     if (count > 0) return `${formatCount(count)} update${count === 1 ? "" : "s"}`;
@@ -993,13 +1113,13 @@ function UpdateStatusPill() {
     return "Up to date";
   };
   const foreground = () => {
-    if (checkingUpdates() || updateCount() > 0) return amberInk();
+    if (running() || checkingUpdates() || updateCount() > 0) return amberInk();
     if (checksFailed()) return redInk();
     if (checkedManagers().length === 0) return mutedInk();
     return greenInk();
   };
   const background = () => {
-    if (checkingUpdates() || updateCount() > 0) return "rgba(217,119,6,0.14)";
+    if (running() || checkingUpdates() || updateCount() > 0) return "rgba(217,119,6,0.14)";
     if (checksFailed()) return "rgba(220,38,38,0.12)";
     if (checkedManagers().length === 0) return "rgba(120,120,128,0.12)";
     return "rgba(22,163,74,0.12)";
@@ -1048,6 +1168,7 @@ function TitleBar(props: { win: WindowRef }) {
         Package Viewer
       </Text>
       <View style={{ flex: 1 }} />
+      <ThemeSwitch />
       <UpdateStatusPill />
     </View>
   );
@@ -1266,6 +1387,10 @@ function ManagerBarManager() {
     const meta = manager();
     return meta !== null && result()?.status === "ok" && supportsUpdateCheck(meta.id);
   };
+  const updating = () => {
+    const meta = manager();
+    return meta !== null && managerUpdating(meta.id);
+  };
 
   return (
     <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -1295,11 +1420,11 @@ function ManagerBarManager() {
             if (meta) updateManager(meta.id);
           }}
           class="rounded-md border border-border bg-card hover:bg-muted active:opacity-75"
-          classList={{ "opacity-50": isBusy() || checkingUpdates() }}
+          classList={{ "opacity-60": checkingUpdates() }}
           style={{ height: 24, paddingHorizontal: 9, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
         >
           <Text class="text-foreground" style={{ fontSize: 10.5, fontWeight: "500", numberOfLines: 1 }}>
-            {action()?.label ?? ""}
+            {updating() ? "Updating…" : (action()?.label ?? "")}
           </Text>
         </View>
       </If>
@@ -1485,12 +1610,17 @@ function PackageRowView(props: { row: () => Row }) {
     const value = pkg();
     return value !== null && selectedId() === value.id;
   };
+  const updating = () => packageUpdating(pkg());
 
   return (
     <View
       role="button"
       testID={`pkg:${pkg()?.id ?? ""}`}
-      accessibilityLabel={pkg() ? `${pkg()!.name}, version ${pkg()!.version}, from ${meta().name}` : ""}
+      accessibilityLabel={
+        pkg()
+          ? `${pkg()!.name}, version ${pkg()!.version}, from ${meta().name}${updating() ? ", updating" : ""}`
+          : ""
+      }
       onPress={() => {
         const value = pkg();
         if (!value) return;
@@ -1529,7 +1659,29 @@ function PackageRowView(props: { row: () => Row }) {
               {pkg()?.version ?? ""}
             </Text>
           </View>
-          <If when={latest()}>
+          <If when={updating()}>
+            <View
+              style={{
+                borderRadius: 4,
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                backgroundColor: "rgba(217,119,6,0.14)",
+                flexShrink: 0,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 9.5,
+                  fontWeight: "600",
+                  color: amberInk(),
+                  numberOfLines: 1,
+                }}
+              >
+                Updating…
+              </Text>
+            </View>
+          </If>
+          <If when={!updating() && latest()}>
             {(version) => (
               <View
                 style={{
@@ -1808,6 +1960,7 @@ function Inspector(props: { pkg: () => PackageItem }) {
   const pkg = () => props.pkg();
   const latest = () => latestFor(pkg());
   const action = () => packageAction(pkg());
+  const updating = () => packageUpdating(pkg());
   const checkState = () => checkStateFor(pkg().manager);
 
   return (
@@ -1853,7 +2006,9 @@ function Inspector(props: { pkg: () => PackageItem }) {
                 }}
               >
                 <Text style={{ fontSize: 9.5, fontWeight: "700", letterSpacing: 0.55, color: amberInk() }}>
-                  UPDATE AVAILABLE
+                  {updating()
+                    ? `UPDATING VIA ${MANAGER_BY_ID[pkg().manager].name.toUpperCase()}`
+                    : "UPDATE AVAILABLE"}
                 </Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <Text class="text-muted-foreground" style={{ fontSize: 11.5, fontFamily: "Menlo" }}>
@@ -1866,12 +2021,17 @@ function Inspector(props: { pkg: () => PackageItem }) {
                     {version()}
                   </Text>
                 </View>
+                <If when={updating()}>
+                  <Text class="text-muted-foreground" style={{ fontSize: 9.5, lineHeight: 14 }}>
+                    {`${MANAGER_BY_ID[pkg().manager].name} is upgrading this package.`}
+                  </Text>
+                </If>
                 <If when={action()}>
                   <View
                     role="button"
                     disabled={isBusy() || checkingUpdates()}
                     onPress={() => updatePackage(pkg())}
-                    classList={{ "opacity-50": isBusy() || checkingUpdates() }}
+                    classList={{ "opacity-60": checkingUpdates() }}
                     style={{
                       height: 28,
                       borderRadius: 6,
@@ -1880,7 +2040,9 @@ function Inspector(props: { pkg: () => PackageItem }) {
                       justifyContent: "center",
                     }}
                   >
-                    <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#FFFFFF" }}>Update now</Text>
+                    <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#FFFFFF" }}>
+                      {updating() ? "Updating…" : "Update now"}
+                    </Text>
                   </View>
                 </If>
               </View>
@@ -1909,22 +2071,24 @@ function Inspector(props: { pkg: () => PackageItem }) {
           >
             <View style={{ gap: 6 }}>
               <Text class="text-muted-foreground" style={{ fontSize: 10.5, lineHeight: 15 }}>
-                {checkState() === "error"
-                  ? "The update check failed. You can still install the latest version directly."
-                  : checkState() === "idle"
-                    ? "Updates have not been checked yet. You can install the latest version directly."
-                    : "This manager does not provide an update check. The button installs the latest version."}
+                {updating()
+                  ? `${MANAGER_BY_ID[pkg().manager].name} is upgrading this package.`
+                  : checkState() === "error"
+                    ? "The update check failed. You can still install the latest version directly."
+                    : checkState() === "idle"
+                      ? "Updates have not been checked yet. You can install the latest version directly."
+                      : "This manager does not provide an update check. The button installs the latest version."}
               </Text>
               <View
                 role="button"
                 disabled={isBusy() || checkingUpdates()}
                 onPress={() => updatePackage(pkg())}
                 class="rounded-md border border-border bg-card hover:bg-muted"
-                classList={{ "opacity-50": isBusy() || checkingUpdates() }}
+                classList={{ "opacity-60": checkingUpdates() }}
                 style={{ height: 27, alignItems: "center", justifyContent: "center" }}
               >
                 <Text class="text-foreground" style={{ fontSize: 11, fontWeight: "500" }}>
-                  Upgrade to latest
+                  {updating() ? "Updating…" : "Upgrade to latest"}
                 </Text>
               </View>
             </View>
@@ -2061,6 +2225,31 @@ function App() {
 
   effect(() => {
     untracked(async () => {
+      try {
+        const saved = await Storage.getItem("theme");
+        if (saved === "system" || saved === "light" || saved === "dark") {
+          themePreference.set(saved);
+        }
+      } catch {
+        // Storage is optional; the system appearance still works.
+      } finally {
+        themeLoaded = true;
+      }
+    });
+  });
+
+  effect(() => {
+    const preference = themePreference();
+    setColorScheme(preference);
+    if (themeLoaded) {
+      untracked(() => {
+        void Storage.setItem("theme", preference).catch(() => {});
+      });
+    }
+  });
+
+  effect(() => {
+    untracked(async () => {
       const scanned = await refreshPackages();
       if (scanned) queueUpdateCheck(false);
     });
@@ -2104,6 +2293,7 @@ function App() {
   });
 
   effect(() => {
+    const theme = themePreference();
     const items: (MenuItem | false)[] = [
       platform.os === "macos" && {
         label: "Package Viewer",
@@ -2172,6 +2362,31 @@ function App() {
             onSelect: () => {
               searchInput?.focus();
             },
+          },
+        ],
+      },
+      {
+        label: "View",
+        submenu: [
+          {
+            label: "Appearance",
+            submenu: [
+              {
+                label: "Auto",
+                checked: theme === "system",
+                onSelect: () => themePreference.set("system"),
+              },
+              {
+                label: "Light",
+                checked: theme === "light",
+                onSelect: () => themePreference.set("light"),
+              },
+              {
+                label: "Dark",
+                checked: theme === "dark",
+                onSelect: () => themePreference.set("dark"),
+              },
+            ],
           },
         ],
       },

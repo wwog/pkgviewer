@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish (for example v2.2.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: macos-14
+    timeout-minutes: 35
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Verify Apple Silicon runner
+        run: |
+          uname -m
+          test "$(uname -m)" = "arm64"
+
+      - name: Verify the tag matches nsh.json
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')"
+          if [ "v$version" != "$RELEASE_TAG" ]; then
+            echo "nsh.json has version v$version but the release tag is $RELEASE_TAG" >&2
+            exit 1
+          fi
+
+      - name: Toolchain
+        run: |
+          xcode-select -p
+          rustc --version
+          cargo --version
+
+      - name: Install nsh
+        env:
+          NSH_VERSION: v0.9.0
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          nsh --version
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Check and test
+        run: |
+          nsh check .
+          nsh test .
+
+      - name: Package the macOS app
+        run: nsh package . --target macos --out dist
+
+      - name: Archive and checksum
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/Package Viewer.app" "dist/Package Viewer.zip"
+          shasum -a 256 "dist/Package Viewer.zip" | tee "dist/Package Viewer.zip.sha256"
+          ls -lh "dist/Package Viewer.app" "dist/Package Viewer.zip" "dist/Package Viewer.zip.sha256"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PackageViewer-${{ env.RELEASE_TAG }}
+          path: |
+            dist/Package Viewer.zip
+            dist/Package Viewer.zip.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Package Viewer $RELEASE_TAG" \
+              --notes-file .github/release-notes.md
+            gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              "dist/Package Viewer.zip" "dist/Package Viewer.zip.sha256"
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Package Viewer $RELEASE_TAG" \
+              --notes-file .github/release-notes.md \
+              "dist/Package Viewer.zip" "dist/Package Viewer.zip.sha256"
+          fi
